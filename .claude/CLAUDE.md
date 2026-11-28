@@ -197,6 +197,7 @@ xcodebuild -project MatrixDigitalRain.xcodeproj \
 7. **`generate_preview.swift` sets `MATRIX_INTRO_NAME=Neo`** — This ensures the public preview GIF shows "Neo" instead of the developer's real name.
 8. **The green palette has 256 entries indexed by brightness** — `greenPalette[Int(brightness * 255)]` avoids per-cell color allocation. Brightness below `trailBrightnessCutoff` (0.15) is not rendered.
 9. **No configuration sheet** — `hasConfigureSheet` returns `false`. There are no user-facing settings; all behavior is controlled by `MatrixConfig` constants.
+10. **Fullscreen views exit the host process on `com.apple.screensaver.willstop`** — Since macOS 14 the shared `legacyScreenSaver` process never calls `stopAnimation()` or releases views, so each activation piles new views into the same process (CPU/RAM grow on long-uptime machines, worst on macOS 26). `MatrixDigitalRainView.observeScreenSaverStop()` calls `exit(0)` on dismissal; macOS relaunches the process on demand. Preview views never exit. Tests swap `lifecycleNotificationCenter` and `terminateHostProcess` so they never see real notifications or exit the runner.
 
 ## Rules
 

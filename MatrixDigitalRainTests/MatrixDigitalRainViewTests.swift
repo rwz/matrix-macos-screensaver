@@ -4,9 +4,39 @@ import ScreenSaver
 
 final class MatrixDigitalRainViewTests: XCTestCase {
 
-    private func makeView(width: CGFloat = 1920, height: CGFloat = 1080) -> MatrixDigitalRainView? {
+    private var originalNotificationCenter: NotificationCenter!
+    private var originalTerminate: (() -> Void)!
+    private var testNotificationCenter: NotificationCenter!
+    private var terminateCount = 0
+
+    /// Routes stop notifications through a private center and replaces process
+    /// termination, so no test ever listens to real screensaver notifications
+    /// or exits the test runner.
+    override func setUp() {
+        super.setUp()
+        originalNotificationCenter = MatrixDigitalRainView.lifecycleNotificationCenter
+        originalTerminate = MatrixDigitalRainView.terminateHostProcess
+        testNotificationCenter = NotificationCenter()
+        terminateCount = 0
+        MatrixDigitalRainView.lifecycleNotificationCenter = testNotificationCenter
+        MatrixDigitalRainView.terminateHostProcess = { [unowned self] in self.terminateCount += 1 }
+    }
+
+    override func tearDown() {
+        MatrixDigitalRainView.lifecycleNotificationCenter = originalNotificationCenter
+        MatrixDigitalRainView.terminateHostProcess = originalTerminate
+        super.tearDown()
+    }
+
+    private func makeView(
+        width: CGFloat = 1920, height: CGFloat = 1080, isPreview: Bool = true
+    ) -> MatrixDigitalRainView? {
         let frame = NSRect(x: 0, y: 0, width: width, height: height)
-        return MatrixDigitalRainView(frame: frame, isPreview: true)
+        return MatrixDigitalRainView(frame: frame, isPreview: isPreview)
+    }
+
+    private func postWillStop() {
+        testNotificationCenter.post(name: MatrixDigitalRainView.willStopNotification, object: nil)
     }
 
     // MARK: - Initialization
@@ -61,5 +91,44 @@ final class MatrixDigitalRainViewTests: XCTestCase {
             view.animateOneFrame()
         }
         view.stopAnimation()
+    }
+
+    // MARK: - Host process lifecycle
+
+    func testWillStopNotificationName() {
+        XCTAssertEqual(MatrixDigitalRainView.willStopNotification.rawValue, "com.apple.screensaver.willstop")
+    }
+
+    func testWillStopTerminatesHostProcessForFullscreenView() {
+        let view = makeView(isPreview: false)
+        XCTAssertNotNil(view)
+        postWillStop()
+        XCTAssertEqual(terminateCount, 1)
+    }
+
+    func testWillStopDoesNotTerminateForPreviewView() {
+        let view = makeView(isPreview: true)
+        XCTAssertNotNil(view)
+        postWillStop()
+        XCTAssertEqual(terminateCount, 0)
+    }
+
+    func testOtherScreensaverNotificationsDoNotTerminate() {
+        let view = makeView(isPreview: false)
+        XCTAssertNotNil(view)
+        testNotificationCenter.post(name: Notification.Name("com.apple.screensaver.didstart"), object: nil)
+        testNotificationCenter.post(name: Notification.Name("com.apple.screensaver.didstop"), object: nil)
+        XCTAssertEqual(terminateCount, 0)
+    }
+
+    func testDeallocatedViewStopsObservingWillStop() {
+        weak var weakView: MatrixDigitalRainView?
+        autoreleasepool {
+            let view = makeView(isPreview: false)
+            weakView = view
+        }
+        XCTAssertNil(weakView, "View should deallocate once released")
+        postWillStop()
+        XCTAssertEqual(terminateCount, 0)
     }
 }

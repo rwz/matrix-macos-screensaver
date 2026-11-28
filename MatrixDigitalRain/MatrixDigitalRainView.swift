@@ -61,6 +61,48 @@ class MatrixDigitalRainView: ScreenSaverView {
         ctFont = font as CTFont
         buildGlyphCache()
         buildGreenPalette()
+        observeScreenSaverStop()
+    }
+
+    deinit {
+        if let observer = willStopObserver {
+            willStopCenter?.removeObserver(observer)
+        }
+    }
+
+    // MARK: - Host process lifecycle
+
+    /// Distributed notification macOS posts when the screensaver is about to be dismissed.
+    static let willStopNotification = Notification.Name("com.apple.screensaver.willstop")
+
+    /// Center observed for `willStopNotification`. Tests substitute a private
+    /// `NotificationCenter` so they never receive real screensaver notifications.
+    static var lifecycleNotificationCenter: NotificationCenter = DistributedNotificationCenter.default()
+
+    /// Ends the host process. Tests substitute a closure that records the call.
+    static var terminateHostProcess: () -> Void = { exit(0) }
+
+    private var willStopObserver: NSObjectProtocol?
+    private var willStopCenter: NotificationCenter?
+
+    /// Exits the host process when macOS dismisses the fullscreen screensaver.
+    ///
+    /// Since macOS 14, third-party screensavers run inside the shared `legacyScreenSaver`
+    /// extension, which never calls `stopAnimation()` or releases views. Each activation
+    /// adds new views to the same long-lived process, so CPU and memory grow for as long
+    /// as macOS keeps it alive (indefinitely on some releases). Exiting on dismissal gives
+    /// every activation a fresh process, which macOS launches on demand. Preview views
+    /// (the System Settings thumbnail) never exit, so the settings pane keeps working.
+    private func observeScreenSaverStop() {
+        guard !isPreview else { return }
+        guard #available(macOS 14.0, *) else { return }
+        let center = Self.lifecycleNotificationCenter
+        willStopCenter = center
+        willStopObserver = center.addObserver(
+            forName: Self.willStopNotification, object: nil, queue: nil
+        ) { _ in
+            MatrixDigitalRainView.terminateHostProcess()
+        }
     }
 
     // MARK: - Font registration
