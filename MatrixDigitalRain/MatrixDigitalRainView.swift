@@ -20,7 +20,7 @@ class MatrixDigitalRainView: ScreenSaverView {
     private var lastBoundsSize: NSSize = .zero
 
     /// Tracks when the last frame was drawn, for delta-time calculation.
-    private var lastFrameTime: Date?
+    private(set) var lastFrameTime: Date?
 
     // MARK: - Cached rendering resources
 
@@ -179,7 +179,20 @@ class MatrixDigitalRainView: ScreenSaverView {
 
     // MARK: - Animation
 
+    /// Not `occlusionState`: `legacyScreenSaver`'s view-service windows never report
+    /// `.visible`, even on screen. Tests substitute a closure.
+    static var isWindowVisible: (NSWindow?) -> Bool = { window in
+        window?.isVisible ?? false
+    }
+
+    /// Does nothing while the window is hidden: on macOS 26, `legacyScreenSaver` keeps
+    /// animating fullscreen views in hidden windows, and each redraw blurs the whole display.
     override func animateOneFrame() {
+        guard Self.isWindowVisible(window) else {
+            // Otherwise the first visible frame advances by the whole hidden interval.
+            lastFrameTime = nil
+            return
+        }
         initializeIfNeeded()
 
         // Calculate real elapsed time for frame-rate-independent animation
